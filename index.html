@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sprechzeit • German history taking</title>
+<style>
+*{box-sizing:border-box}body{margin:6vh auto;padding:0 18px;max-width:700px;background:#f4f3eb;color:#123d39;font:17px/1.5 system-ui}
+header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+b{font-size:22px;letter-spacing:-1px}small{font: bold 12px monospace;letter-spacing:1px}
+button,select{font:inherit;border:1px solid #cad6ce;color:inherit;background:white;border-radius:12px;padding:12px;cursor:pointer;max-width:100%}
+nav{margin:32px 0 12px}progress{width:100%;accent-color:#108575;height:9px}
+main{background:#103f3a;color:white;padding:clamp(21px,5vw,42px);border-radius:24px;margin:18px 0;box-shadow:0 10px 24px #173d3514}
+main small{color:#b1eacb}h1{font:normal clamp(29px,5vw,40px)/1.2 Georgia;margin:20px 0 30px}
+h2{font-size:23px}main button{color:#123d39;background:#c9f49a;border:0;font-weight:600}footer button{flex:1}button:hover{filter:brightness(.92)}
+article{border-top:1px solid #ffffff40;margin-top:18px}p{margin:12px 0}aside{font-size:14px;color:#526762} [hidden]{display:none}
+</style>
+<header><b>✚ Sprechzeit</b><small>MEDICAL GERMAN</small></header>
+<nav><select id="topic" aria-label="Topic"><option>All topics</option></select><span id="count"></span></nav>
+<progress id="bar" aria-label="Mastered"></progress>
+<main aria-live="polite">
+<small id="label"></small>
+<h1 id="promptText"></h1>
+<button id="show">Reveal German →</button>
+<article id="answer" hidden>
+<h2 lang="de" id="question"></h2>
+<small>PATIENT</small>
+<p lang="de" id="reply"></p>
+<p id="translation"></p>
+<p id="word"></p>
+<button id="listen">▶ Listen to both</button>
+<p id="notice"></p>
+</article>
+</main>
+<footer hidden id="grades"><button id="again">Practice again</button><button id="known">Got it ✓</button></footer>
+<aside><p id="tip">Ask the question aloud before revealing it. Mark tricky phrases for another try this round.</p><span id="storage"></span></aside>
+<script>
+const rows = `Opening|What brings you here today?|Was führt Sie heute zu uns?|Ich habe Bauchschmerzen.|I have abdominal pain.|führen · to lead
+Opening|How may I address you?|Wie darf ich Sie ansprechen?|Bitte nennen Sie mich Frau Klein.|Please call me Ms Klein.|ansprechen · to address
+Opening|Could you spell that?|Könnten Sie das buchstabieren?|Ja, K-L-E-I-N.|Yes, K-L-E-I-N.|buchstabieren · to spell
+Opening|When were you born?|Wann sind Sie geboren?|Am dritten Mai 1980.|On 3 May 1980.|geboren · born
+Opening|Could you repeat that?|Könnten Sie das wiederholen?|Ja, natürlich.|Yes, of course.|wiederholen · to repeat
+Pain|Where exactly does it hurt?|Wo genau tut es weh?|Hier rechts unten.|Here on the lower right.|wehtun · to hurt
+Pain|How long have you had the pain?|Seit wann haben Sie die Schmerzen?|Seit gestern Abend.|Since yesterday evening.|seit · since
+Pain|Did the pain start suddenly?|Haben die Schmerzen plötzlich angefangen?|Nein, ganz langsam.|No, very gradually.|plötzlich · suddenly
+Pain|Does the pain spread anywhere?|Strahlen die Schmerzen irgendwohin aus?|Ja, in den Rücken.|Yes, to my back.|ausstrahlen · to radiate
+Pain|How would you describe the pain?|Wie würden Sie die Schmerzen beschreiben?|Es brennt.|It burns.|brennen · to burn
+Pain|What makes the pain worse?|Was verschlimmert die Schmerzen?|Wenn ich mich bewege.|When I move.|sich bewegen · to move
+Symptoms|Do you feel nauseous?|Ist Ihnen übel?|Ja, vor allem morgens.|Yes, especially in the morning.|übel · nauseous
+Symptoms|Have you vomited?|Haben Sie erbrochen?|Ja, zweimal.|Yes, twice.|erbrechen · to vomit
+Symptoms|Have you taken your temperature?|Haben Sie Ihre Temperatur gemessen?|Nein, noch nicht.|No, not yet.|messen · to measure
+Symptoms|Do you get short of breath?|Bekommen Sie schlecht Luft?|Nur beim Treppensteigen.|Only when climbing stairs.|die Luft · air
+Symptoms|Do you feel dizzy?|Ist Ihnen schwindelig?|Ja, beim Aufstehen.|Yes, when I stand up.|aufstehen · to stand up
+History|Do you take medication regularly?|Nehmen Sie regelmäßig Medikamente ein?|Ja, jeden Morgen.|Yes, every morning.|einnehmen · to take medication
+History|Do you have any known allergies?|Sind bei Ihnen Allergien bekannt?|Ja, gegen Pollen.|Yes, to pollen.|gegen · against
+History|Have you ever had surgery?|Wurden Sie schon einmal operiert?|Ja, vor drei Jahren.|Yes, three years ago.|vor · ago
+History|Do you have any pre-existing conditions?|Haben Sie Vorerkrankungen?|Ich habe Asthma.|I have asthma.|die Vorerkrankung · pre-existing condition
+History|What do you do for work?|Was machen Sie beruflich?|Ich bin Lehrer.|I am a teacher.|beruflich · professionally
+History|Do you live alone?|Wohnen Sie allein?|Nein, mit meiner Familie.|No, with my family.|allein · alone`.split('\n').map(line=>line.split('|'))
+const el=id=>document.getElementById(id)
+const topic=el('topic')
+for(const name of new Set(rows.map(r=>r[0]))) topic.add(new Option(name,name))
+const key='sprechzeit.v1'
+let mastered=new Set(), queue=[], deck=[]
+function local(action){
+  try{action()}catch{el('storage').textContent='Storage unavailable. Progress lasts for this session.'}
+}
+local(()=>mastered=new Set(JSON.parse(localStorage.getItem(key)||'[]')))
+function start(review=false){
+  deck=rows.filter(r=>!topic.selectedIndex||topic.value===r[0])
+  queue=deck.filter(r=>review||!mastered.has(r[2]))
+  render()
+}
+function render(){
+  window.speechSynthesis?.cancel()
+  const done=deck.filter(r=>mastered.has(r[2])).length
+  el('bar').max=deck.length
+  el('bar').value=done
+  el('count').textContent=done+' / '+deck.length+' learned'
+  el('grades').hidden=el('answer').hidden=true
+  el('show').hidden=false
+  el('notice').textContent=''
+  const card=queue[0]
+  el('label').textContent=card?card[0].toUpperCase()+' · '+queue.length+' LEFT':'ROUND COMPLETE'
+  el('promptText').textContent=card?card[1]:'Gut gemacht!'
+  el('show').textContent=card?'Reveal German →':'Review this deck'
+  el('tip').hidden=!card
+}
+el('show').onclick=()=>{
+  if(!queue.length)return start(true)
+  const card=queue[0]
+  ;['question','reply','translation','word'].forEach((id,i)=>el(id).textContent=card[i+2])
+  el('grades').hidden=el('answer').hidden=false
+  el('show').hidden=true
+}
+function grade(success){
+  const card=queue.shift()
+  if(success)mastered.add(card[2])
+  else{mastered.delete(card[2]);queue.push(card)}
+  local(()=>localStorage.setItem(key,JSON.stringify([...mastered])))
+  render()
+}
+el('again').onclick=()=>grade(false)
+el('known').onclick=()=>grade(true)
+el('listen').onclick=()=>{
+  const synth=window.speechSynthesis
+  const voice=synth?.getVoices().find(v=>v.lang.startsWith('de'))
+  if(!voice){el('notice').textContent='Enable a German speech voice on this device and try again.';return}
+  synth.cancel()
+  const audio=new SpeechSynthesisUtterance(queue[0].slice(2,4).join(' '))
+  audio.voice=voice
+  audio.lang=voice.lang
+  audio.rate=.85
+  audio.onerror=()=>{el('notice').textContent='Playback failed. Try another German voice.'}
+  synth.speak(audio)
+}
+topic.onchange=()=>start()
+start()
+</script>
+</html>
